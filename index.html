@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>John & Celeste: Moto Overdrive 3D</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;900&display=swap');
+
+    body {
+      margin: 0;
+      background: #000;
+      overflow: hidden;
+      font-family: 'Orbitron', sans-serif;
+    }
+
+    #ui {
+      position: absolute;
+      top: 20px;
+      width: 100%;
+      text-align: center;
+      color: #00ff88;
+      font-size: 20px;
+      font-weight: 900;
+      text-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
+      z-index: 10;
+    }
+
+    .overlay-screen {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      text-align: center;
+      color: #fff;
+      padding: 20px;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.05);
+      padding: 40px;
+      border-radius: 20px;
+      border: 1px solid rgba(0, 255, 136, 0.3);
+    }
+
+    h1 {
+      font-size: 2em;
+      margin: 0;
+      color: #00ff88;
+    }
+
+    p {
+      font-size: 1em;
+      color: #ccc;
+      margin: 20px 0;
+    }
+
+    button {
+      padding: 15px 40px;
+      background: #00ff88;
+      border: none;
+      color: #000;
+      font-family: 'Orbitron';
+      font-weight: 900;
+      cursor: pointer;
+      border-radius: 50px;
+      box-shadow: 0 0 20px rgba(0, 255, 136, 0.5);
+    }
+
+    #controls {
+      position: absolute;
+      bottom: 40px;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      gap: 60px;
+      z-index: 50;
+    }
+
+    .btn {
+      width: 80px;
+      height: 80px;
+      background: rgba(0, 255, 136, 0.1);
+      border: 2px solid #00ff88;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #00ff88;
+      font-size: 30px;
+      touch-action: none;
+    }
+
+    #win-screen,
+    #lose-screen {
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="ui">DISTANCIA: <span id="dist">0</span>M / 1000M</div>
+
+  <div id="start-screen" class="overlay-screen">
+    <div class="card">
+      <h1>MOTO OVERDRIVE</h1>
+      <p>Esquiva los obstáculos y llega a los 1000m.</p>
+      <button onclick="startGame()">INICIAR VIAJE</button>
+    </div>
+  </div>
+
+  <div id="win-screen" class="overlay-screen">
+    <div class="card" style="border-color: #ff0077;">
+      <h1 style="color: #ff0077;">¡LO LOGRASTE!</h1>
+      <p>Has llegado al final del camino con Celeste.</p>
+      <button onclick="location.reload()" style="background: #ff0077; color: white;">REPETIR</button>
+    </div>
+  </div>
+
+  <div id="lose-screen" class="overlay-screen">
+    <div class="card" style="border-color: #ff3300;">
+      <h1 style="color: #ff3300;">MOTO DESTRUIDA</h1>
+      <p id="final-dist"></p>
+      <button onclick="location.reload()" style="background: #ff3300; color: white;">REINTENTAR</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div class="btn" id="lBtn">◀</div>
+    <div class="btn" id="rBtn">▶</div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    let scene, camera, renderer, moto, river, stars;
+    let obstacles = [];
+    let gameActive = false;
+    let distance = 0;
+    let moveLeft = false;
+    let moveRight = false;
+
+    // AJUSTES DE VELOCIDAD
+    let gameSpeed = 0.5; // Antes era mucho más alta
+
+    function init() {
+      scene = new THREE.Scene();
+      // Niebla más lejana para ver mejor (distancia de 20 a 100)
+      scene.fog = new THREE.Fog(0x000000, 20, 110);
+
+      camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(0, 2.5, 6);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      document.body.appendChild(renderer.domElement);
+
+      // Estrellas
+      const starGeo = new THREE.BufferGeometry();
+      const starCoords = [];
+      for (let i = 0; i < 1000; i++) {
+        starCoords.push((Math.random() - 0.5) * 150, (Math.random() - 0.5) * 150, (Math.random() - 0.5) * 150);
+      }
+      starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));
+      stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15 }));
+      scene.add(stars);
+
+      // Suelo
+      river = new THREE.Mesh(
+        new THREE.PlaneGeometry(30, 400, 40, 80),
+        new THREE.MeshPhongMaterial({ color: 0x00ff88, wireframe: true, transparent: true, opacity: 0.15 })
+      );
+      river.rotation.x = -Math.PI / 2;
+      scene.add(river);
+
+      // Moto
+      moto = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 1.5), new THREE.MeshPhongMaterial({ color: 0x00ff88 }));
+      const light = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+      light.position.set(0, 0.2, 0.7);
+      moto.add(body, light);
+      moto.position.y = 0.5;
+      scene.add(moto);
+
+      scene.add(new THREE.AmbientLight(0x444444));
+      const sun = new THREE.DirectionalLight(0x00ff88, 1);
+      sun.position.set(0, 10, 10);
+      scene.add(sun);
+
+      const setupBtn = (id, side) => {
+        const el = document.getElementById(id);
+        el.onpointerdown = (e) => { e.preventDefault(); side === 'l' ? moveLeft = true : moveRight = true; };
+        el.onpointerup = (e) => { e.preventDefault(); side === 'l' ? moveLeft = false : moveRight = false; };
+      };
+      setupBtn('lBtn', 'l'); setupBtn('rBtn', 'r');
+    }
+
+    function spawn() {
+      if (!gameActive) return;
+      const geos = [new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.ConeGeometry(0.8, 2, 6), new THREE.SphereGeometry(0.8, 12, 12)];
+      const obs = new THREE.Mesh(geos[Math.floor(Math.random() * geos.length)], new THREE.MeshPhongMaterial({ color: 0xff3300 }));
+
+      // APARECEN MUCHO MÁS LEJOS (-100 en lugar de -60)
+      obs.position.set((Math.random() - 0.5) * 16, 0.6, -100);
+      scene.add(obs);
+      obstacles.push(obs);
+    }
+
+    function startGame() {
+      document.getElementById('start-screen').style.display = 'none';
+      gameActive = true;
+      animate();
+      setInterval(spawn, 700); // Aparecen un poco más espaciados
+    }
+
+    function animate() {
+      if (!gameActive) return;
+      requestAnimationFrame(animate);
+
+      // Control más suave
+      if (moveLeft && moto.position.x > -8) { moto.position.x -= 0.15; moto.rotation.z = 0.25; }
+      else if (moveRight && moto.position.x < 8) { moto.position.x += 0.15; moto.rotation.z = -0.25; }
+      else { moto.rotation.z *= 0.9; }
+
+      // Velocidad del mundo
+      stars.position.z += gameSpeed;
+      if (stars.position.z > 50) stars.position.z = 0;
+      river.position.z += gameSpeed;
+      if (river.position.z > 40) river.position.z = 0;
+
+      // Obstáculos
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        obstacles[i].position.z += gameSpeed + (distance / 2500);
+
+        if (moto.position.distanceTo(obstacles[i].position) < 1.4) {
+          gameActive = false;
+          document.getElementById('lose-screen').style.display = 'flex';
+          document.getElementById('final-dist').innerText = `Te quedaste a ${Math.floor(1000 - distance)}m.`;
+        }
+
+        if (obstacles[i].position.z > 15) {
+          scene.remove(obstacles[i]);
+          obstacles.splice(i, 1);
+        }
+      }
+
+      distance += gameSpeed * 0.8;
+      document.getElementById('dist').innerText = Math.floor(distance);
+
+      if (distance >= 1000) {
+        gameActive = false;
+        document.getElementById('win-screen').style.display = 'flex';
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onresize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+
+    init();
+    renderer.render(scene, camera);
+  </script>
+</body>
+
+</html>
